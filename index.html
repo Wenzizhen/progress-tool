@@ -4,13 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>工程進度計算器 + 甘特圖</title>
-
 <style>
 body { font-family: Arial; margin:0; padding:0;}
 .container { display:flex; flex-wrap:wrap; }
 .left { flex:0 0 35%; padding:16px; border-right:1px solid #ccc; box-sizing:border-box;}
 .right { flex:0 0 65%; padding:16px; box-sizing:border-box; background:#f9f9f9;}
-
 .item-block { border:1px solid #888; padding:10px; margin-bottom:12px; border-radius:5px;}
 label{font-weight:600; display:block; margin-top:8px;}
 input, select, button{
@@ -20,11 +18,9 @@ input, select, button{
   box-sizing:border-box;
 }
 button{margin-top:10px;}
-
 .result{margin-top:10px;}
 .gantt { margin-top:12px; position:relative; }
 .gantt-item { margin-bottom:32px; position:relative; }
-
 .gantt-bar {
   height:24px;
   border-radius:4px;
@@ -34,7 +30,6 @@ button{margin-top:10px;}
   font-size:12px;
   position:absolute;
 }
-
 .date-axis {
   display:flex;
   justify-content:space-between;
@@ -42,10 +37,7 @@ button{margin-top:10px;}
   font-size:12px;
   font-weight:bold;
 }
-
-.bottom-space {
-  height:20cm;
-}
+.bottom-space { height:200px; } /* 按鈕下方留白 */
 </style>
 </head>
 <body>
@@ -63,6 +55,7 @@ button{margin-top:10px;}
     <button onclick="addItem()">＋ 新增工項</button>
     <div id="items"></div>
     <button onclick="calc()">開始計算</button>
+    <div class="bottom-space"></div>
   </div>
 
   <div class="right">
@@ -99,9 +92,11 @@ function addItem(){
     <label>剩餘長度 (m)：</label>
     <input type="number" id="len${count}" placeholder="輸入數字">
 
+    <label>開始日期：</label>
+    <input type="date" id="start${count}">
+
     ${mode=="1"?
-      `<label>起始日期：</label><input type="date" id="start${count}">
-       <label>每週功率 (m/週)：</label><input type="number" id="power${count}" placeholder="輸入數字">`
+      `<label>每週功率 (m/週)：</label><input type="number" id="power${count}" placeholder="輸入數字">`
       :
       `<label>目標完成日期：</label><input type="date" id="target${count}">`
     }
@@ -114,41 +109,37 @@ function calc(){
   let data=[];
   const today = new Date();
 
-  // 收集輸入資料
   for(let i=1;i<=count;i++){
-    const name=document.getElementById("name"+i).value.trim();
-    const len=parseFloat(document.getElementById("len"+i).value);
-    if(!name || !len) continue;
+    const name = document.getElementById("name"+i).value.trim();
+    const len = parseFloat(document.getElementById("len"+i).value);
+    const start = document.getElementById("start"+i).value;
+    if(!name || !len || !start) continue;
 
-    if(mode=="1"){
-      const start=document.getElementById("start"+i).value;
-      const power=parseFloat(document.getElementById("power"+i).value);
-      if(!start||!power) continue;
+    if(mode=="1"){ // 計算完成日
+      const power = parseFloat(document.getElementById("power"+i).value);
+      if(!power) continue;
 
       const days=Math.ceil(len/power*7);
       const end=new Date(start);
       end.setDate(end.getDate()+days);
 
       data.push({
-        name,
-        start,
+        name, start,
         end: end.toISOString().split("T")[0],
         days
       });
-
-    } else {
-      const target=document.getElementById("target"+i).value;
+    } else { // 模式2：計算每週功率
+      const target = document.getElementById("target"+i).value;
       if(!target) continue;
 
-      const end=new Date(target);
-      const days=Math.ceil((end-today)/(1000*60*60*24));
-      const start=today.toISOString().split("T")[0];
+      const end = new Date(target);
+      const startDate = new Date(start);
+      const diffDays = (end - startDate)/(1000*60*60*24);
+      const weeklyPower = (len / diffDays) * 7; // 反算每週功率
 
       data.push({
-        name,
-        start,
-        end: target,
-        days
+        name, start, end: target,
+        weeklyPower: weeklyPower.toFixed(2)
       });
     }
   }
@@ -159,53 +150,52 @@ function calc(){
     return;
   }
 
-  // 蒐集所有日期：開始 + 結束
-  let allDates=[];
-  data.forEach(d=>{
-    allDates.push(d.start);
-    allDates.push(d.end);
-  });
+  // 顯示結果
+  let resultHTML="";
+  if(mode=="1"){
+    data.forEach((d,idx)=>{
+      resultHTML += `<b>${d.name}</b>：${d.start} → ${d.end}，工期 ${d.days} 天<br>`;
+    });
+    document.getElementById("result").innerHTML = resultHTML;
 
-  // 去重、排序
-  allDates = [...new Set(allDates)].sort((a,b)=>new Date(a)-new Date(b));
+    // 甘特圖
+    let allDates=[];
+    data.forEach(d=>{ allDates.push(d.start); allDates.push(d.end); });
+    allDates = [...new Set(allDates)].sort((a,b)=>new Date(a)-new Date(b));
 
-  // === 建立日期軸 ===
-  let dateAxisHTML = `<div class="date-axis">`;
-  allDates.forEach(dt=>{
-    dateAxisHTML += `<div>${dt}</div>`;
-  });
-  dateAxisHTML += `</div>`;
+    let dateAxisHTML = `<div class="date-axis">`;
+    allDates.forEach(dt=>{ dateAxisHTML += `<div>${dt}</div>`; });
+    dateAxisHTML += `</div>`;
 
-  // === 甘特條 ===
-  let barsHTML="";
-  data.forEach((d,idx)=>{
-    const startIndex = allDates.indexOf(d.start);
-    const endIndex   = allDates.indexOf(d.end);
+    let barsHTML="";
+    data.forEach((d,idx)=>{
+      const startIndex = allDates.indexOf(d.start);
+      const endIndex = allDates.indexOf(d.end);
+      const left = (startIndex / (allDates.length-1)) * 100;
+      const right= (endIndex / (allDates.length-1)) * 100;
+      const width = right - left;
 
-    const left = (startIndex / (allDates.length-1)) * 100;
-    const right= (endIndex   / (allDates.length-1)) * 100;
-    const width = right - left;
-
-    barsHTML += `
-      <div class="gantt-item">
-        <div><b>${d.name}</b></div>
-        <div class="gantt-bar"
-             style="left:${left}%; width:${width}%; background:${colors[idx % colors.length]};">
-             ${d.days} 天
+      barsHTML += `
+        <div class="gantt-item">
+          <div><b>${d.name}</b></div>
+          <div class="gantt-bar"
+               style="left:${left}%; width:${width}%; background:${colors[idx % colors.length]};">
+               ${d.days} 天
+          </div>
         </div>
-      </div>
-    `;
-  });
+      `;
+    });
 
-  // 結果文字（右側）
-  document.getElementById("result").innerHTML =
-    data.map(d=>
-      `<b>${d.name}</b>：${d.start} → ${d.end}，工期 ${d.days} 天`
-    ).join("<br>");
+    document.getElementById("gantt").innerHTML = dateAxisHTML + barsHTML;
 
-  // 甘特圖
-  document.getElementById("gantt").innerHTML =
-    dateAxisHTML + barsHTML + `<div class="bottom-space"></div>`;
+  } else {
+    // 模式2不畫甘特圖
+    data.forEach(d=>{
+      resultHTML += `<b>${d.name}</b>：開始 ${d.start}，完成 ${d.end}，每週功率 ≈ ${d.weeklyPower} m/週<br>`;
+    });
+    document.getElementById("result").innerHTML = resultHTML;
+    document.getElementById("gantt").innerHTML = "";
+  }
 }
 </script>
 
